@@ -41,7 +41,7 @@ To use it:
 1. Copy some text (`Ctrl+C`).
 2. Press **`Ctrl+Alt+V`**.
 3. Click the field you want filled. You have 1.2 seconds (configurable).
-4. The text types itself.
+4. The text types itself, and once all of it is in, the clipboard is cleared.
 
 Press `Ctrl+Alt+V` again, or `Ctrl+Alt+X`, to stop early. **Clicking the mouse also stops it**, so
 taking the machine back does not mean reaching for a hotkey. Moving the mouse is fine and does
@@ -91,24 +91,43 @@ Open with `Ctrl+Alt+S`, or double-click the tray icon.
   practice, more likely to trip the input-coalescing in remote-session clients. Set both ends to
   `0` for maximum speed. Raise them if characters go missing: slow web fields and high-latency
   RDP sessions drop input that arrives faster than they can process it.
+- *Key held down*: how long each key stays down, 30 to 75 ms by default. It applies only with the
+  measured rhythm off, and is greyed out otherwise: with the rhythm on, hold times come from the
+  recordings.
+
+**Typing**
+
+- *Type with real keys*: sends each character as the key that types it, with `Shift` genuinely
+  held for capitals. See [How the keystrokes are produced](#how-the-keystrokes-are-produced).
+- *Use the measured typing rhythm*: paces every keystroke from recordings of real typists rather
+  than drawing a flat random delay. See below for what that changes.
+- *Pause to think now and then*: on by default. Stops for a moment before the next word, the way
+  someone does while working out what to write: after a comma, at the end of a sentence, or at the
+  start of a new line. Each pause lasts between 1 and 3 seconds, and both ends of that range can
+  be changed. See [Pauses for thought](#pauses-for-thought). It is part of the measured rhythm, so
+  a flat-delay run is never held up by it.
+- *Make and correct occasional mistakes*: off by default. Types a wrong key about once every 46
+  characters, carries on for a character or two, then backspaces over it.
 
 **Behaviour**
 
-- *Use the measured typing rhythm*: paces every keystroke from recordings of real typists rather
-  than drawing a flat random delay. See below for what that changes.
-- *Make and correct occasional mistakes*: off by default. Types a wrong key about once every 46
-  characters, carries on for a character or two, then backspaces over it.
 - *Press Enter for line breaks*: sends a real `Enter` rather than a literal newline character,
   which is what multi-line fields expect. Turn it off to skip line breaks entirely when filling
   a single-line field.
-- *Press Tab for tab characters*: sends a real `Tab`, which moves between form fields.
+- *Press Tab for tab characters*: sends a real `Tab`, which moves between form fields. Turn it
+  off to have a tab typed as a plain character instead, which leaves the focus where it is.
 - *Ignore a line break at the very end*: on by default. Copied text very often ends in a
   newline, and that trailing `Enter` would submit the form you just filled in.
+- *Clear the clipboard when everything has been typed*: on by default. See
+  [Clearing the clipboard](#clearing-the-clipboard) for exactly when it does and does not.
 - *Stop if the target window loses focus*: on by default. If you click away mid-run, the rest
   of the text is not typed into whatever window you landed on.
 - *Stop if the mouse is clicked*: on by default. The machine is not usable for anything else
   while a run is in progress, so a click is taken as a request to have it back. Moving the mouse
   does not count, only pressing one of its buttons.
+
+**Tray**
+
 - *Show the tray icon* / *Show notifications*: turn both off and Auto Typer runs with no
   visible trace. The settings dialog will not let you hide the tray icon unless the settings and
   quit hotkeys are set, so you always have a way back in.
@@ -121,10 +140,13 @@ Settings are written to `autotyper.ini` next to the executable when that folder 
 
 ## How it works
 
-Characters are injected with `SendInput` using `KEYEVENTF_UNICODE`, which delivers the character
-itself rather than a scan code. That means the output does not depend on the active keyboard
-layout, so text types correctly whether the target machine is set to US, UK, German or anything
-else. Emoji and other astral-plane characters are sent as surrogate pairs.
+Characters are injected with `SendInput`. Each one goes out as the real key that types it on the
+target window's own keyboard layout, so text types correctly whether the target machine is set to
+US, UK, German or anything else. A character that layout has no key for is sent with
+`KEYEVENTF_UNICODE` instead, which delivers the character itself rather than a scan code and so
+does not depend on the layout at all. Emoji and other astral-plane characters are sent that way as
+surrogate pairs. [How the keystrokes are produced](#how-the-keystrokes-are-produced) has the
+detail.
 
 Three details that are easy to get wrong, and are handled:
 
@@ -174,6 +196,26 @@ Verified by injecting each kind of activity part way through a 205-character run
 | Cursor moved 86 px | all 180 remaining, ran to completion |
 | Nothing | all 180 remaining, ran to completion |
 
+### Clearing the clipboard
+
+Whatever was worth typing key by key is usually not worth leaving on the clipboard: a licence key,
+a password, a config value. So when a run has typed everything, the clipboard is emptied.
+
+It is cleared only when both of these hold:
+
+- **The run reached the end.** A run that was stopped by a hotkey or a click, lost focus, or was
+  refused by an elevated window leaves the clipboard exactly as it was, because the next thing you
+  will want to do is try again.
+- **The clipboard still holds the text that was typed.** A long run leaves time to copy something
+  else. If you did, that is yours and it stays.
+
+One thing it cannot reach: Windows clipboard history (`Win+V`), if you have it turned on, keeps
+its own copy of what was copied, and so does anything that syncs the clipboard to another device.
+Clearing the clipboard does not remove those.
+
+Turn it off with **Clear the clipboard when everything has been typed** if you type the same text
+into several fields in a row.
+
 ---
 
 ## Building
@@ -189,8 +231,31 @@ the build script.
 .\build.ps1 -Debug    # unoptimised build with symbols
 ```
 
-The result is a single ~140 KB executable with no dependencies beyond the .NET Framework 4.x
+The result is a single ~165 KB executable with no dependencies beyond the .NET Framework 4.x
 runtime, which is a built-in Windows component. Copy `AutoTyper.exe` anywhere and run it.
+
+The version number is written in two places, `src/AssemblyInfo.cs` and `src/app.manifest`. The
+build stops if they disagree, so bump both for a release.
+
+### Testing
+
+```powershell
+.\test.ps1                           # build, then run the checks that touch nothing else
+.\test.ps1 -Live                     # also type into a real window
+.\test.ps1 -Screenshot settings.png  # also save a picture of the settings dialog
+```
+
+`test.ps1` compiles `tests/Tests.cs` together with the sources into one program, using the same
+compiler, so the tests reach the internals directly and there is still nothing to install. The
+plain run covers where pauses fall, settings load and save, hotkey parsing, and the layout and
+wiring of the settings dialog, and it is what runs on every push.
+
+`-Live` is the part that needs a desktop. It opens a window of its own, types into it with the
+engine, and then drives a private copy of the built exe with injected hotkeys to check the whole
+path from clipboard to cleared clipboard. Keep your hands off the keyboard and mouse for the half
+minute it takes: a click stops a run, as it should, and the test then reports that it was
+interrupted. It borrows the clipboard and puts plain text back afterwards; if the clipboard holds
+anything else, those tests are skipped so that nothing is lost.
 
 ---
 
@@ -315,8 +380,45 @@ figures above sit a little higher because the recorder's own keyboard hook is in
 path. Timed without it, the engine runs within 2.5% of its model.
 
 One honest gap remains. The profile keeps the middle 90% of the measured distribution, so the
-long pauses for thought are trimmed. The engine therefore types at the fast end of what was
+longest gaps are trimmed. Between pauses the engine therefore types at the fast end of what was
 recorded, nearer 95 wpm than the 53 to 74 wpm the sessions averaged over their whole length.
+
+### Pauses for thought
+
+**Pause to think now and then** puts the long stops back, and it is the one part of the rhythm
+that is chosen instead of measured. The recordings could not supply it. They are of people copying
+a sentence they could already see, which never makes anyone stop to work out what comes next: nine
+in ten of the pauses in them were over within a second. Someone composing as they type does stop,
+and for longer.
+
+A pause is taken before the first letter of the next word, some of the time:
+
+| After | Chance of a pause |
+| --- | --- |
+| A line break | 60% |
+| `.` `!` `?` and a space | 40% |
+| `,` `;` `:` and a space | 25% |
+
+Each one lasts somewhere between the two bounds in Settings, 1 to 3 seconds by default, drawn
+evenly. Four details of where they fall:
+
+- **After the space, not before it.** People type the comma and the space as one movement and then
+  stop, so the pause comes after both. The same goes for `Enter` and any indentation that follows.
+- **Once per break.** Two blank lines and an indent are one place to stop, not four.
+- **Only real breaks.** Punctuation counts only with a space or a line break after it, so the dot in
+  `3.14` or `example.com` and the colon in `C:\` never cause a pause. A closing quote or bracket
+  between the punctuation and the space does not hide it.
+- **Hands off the keys.** Keys still down come up on their normal schedule before the wait, so
+  nothing is held through it.
+
+A pause ends the moment the run is stopped, by hotkey or by click, so it never delays getting the
+machine back. Measured on fourteen short lines with pauses set to 600 to 800 ms: ten pauses, every
+one at the start of a line, the longest 862 ms from `Enter` to the first letter of the next line,
+and a stop issued in the middle of a 20-second pause took effect in under 300 ms.
+
+Text with no punctuation and no line breaks, such as a licence key, is not slowed at all. A long
+config file is: thirty lines add about 35 seconds at the defaults. Turn the option off, or
+shorten the range, when that matters more than looking unhurried.
 
 ### A warning about where you record
 
@@ -358,10 +460,10 @@ fresh Notepad process per trial:
 | 15–55 ms | **0 of 9** |
 | 60 ms | 1 of 1 |
 | 80 ms | 4 of 4 |
-| 70–110 ms (the default) | 4 of 5 |
+| 70–110 ms (the default at the time) | 4 of 5 |
 | 120 ms | 1 of 1 |
 
-The defaults sit above that cliff deliberately. Dropping the delay below **60 ms** is what causes
+The defaults, now 80 to 120 ms, sit above that cliff deliberately. Dropping the delay below **60 ms** is what causes
 the corruption, and the settings dialog warns when you do.
 
 Two things worth knowing:
@@ -399,6 +501,7 @@ real keys are now the default for their own reasons.
 
 ```
 build.ps1              build + icon generation
+test.ps1               builds, then compiles and runs the tests
 src/
   Program.cs           entry point, single-instance guard, crash reporting
   TrayApp.cs           tray icon, menu, hotkey routing, clipboard handling
@@ -412,13 +515,37 @@ src/
   NativeMethods.cs     Win32 interop
   AssemblyInfo.cs      version and product name stamped into the exe
   app.manifest         DPI awareness, asInvoker
+tests/
+  Tests.cs             the test program, compiled together with src
 tools/
   rhythm-tracker.html  records how real people type, for fitting the rhythm model
   analyze-rhythm.ps1   pools the recordings into measured distributions
   rhythm-profile.json  the fitted profile, written by the analyzer
 dist/
   AutoTyper.exe        build output, not tracked in git
+.github/workflows/
+  build.yml            builds and runs the tests on every push and pull request
 ```
+
+---
+
+## Changes
+
+### 1.2
+
+- **The clipboard is cleared after a complete run.** Only when the run typed everything and the
+  clipboard still holds that text. On by default.
+- **Pauses for thought.** One to three seconds, some of the time, after a comma, at the end of a
+  sentence or at the start of a new line. On by default, with the measured rhythm.
+- **Fixed: turning off "Press Tab for tab characters" did nothing.** With real keys on, a tab was
+  still pressed as the `Tab` key and moved the focus. It is now typed as a plain character. The
+  same applies to any other control character in the text, which is never turned into a key press.
+- **Fixed: turning off "Press Enter for line breaks" did not skip them.** A newline character was
+  sent in place of each one. They are now left out, as the setting always said.
+- **The key hold range is in Settings.** It could only be changed by editing `autotyper.ini`.
+- **The settings dialog is two columns**, so it still fits a small screen with the new options in.
+- **The build checks the version**, which is written in two files, and there are tests, run on
+  every push.
 
 ---
 

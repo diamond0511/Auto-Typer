@@ -1,0 +1,32 @@
+name: build
+
+# Builds the exe and runs the tests that need no desktop. The live tests, which inject
+# real keystrokes into a window, are run by hand with .\test.ps1 -Live.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Windows PowerShell, not pwsh: the scripts use the C# compiler that ships with the
+      # .NET Framework, and that is what a stock Windows install runs them with.
+      - name: Build and test
+        shell: powershell
+        run: .\test.ps1
+
+      - name: Keep the built exe
+        uses: actions/upload-artifact@v7
+        with:
+          name: AutoTyper
+          path: dist/AutoTyper.exe
+          if-no-files-found: error

@@ -16,6 +16,15 @@ namespace AutoTyper
         Error
     }
 
+    /// <summary>The kind of break in the text at which a pause for thought may fall.</summary>
+    internal enum PauseKind
+    {
+        None,
+        Clause,       // after , ; :
+        Sentence,     // after . ! ?
+        LineBreak     // at the start of a new line
+    }
+
     /// <summary>
     /// Types a string as synthetic keystrokes on a background thread.
     ///
@@ -153,8 +162,22 @@ namespace AutoTyper
                 int sinceMistake = 0;
                 int nextMistakeAt = NextMistakeInterval();
 
+                bool thinkPauses = s.HumanRhythm && s.ThinkPauses && s.ThinkPauseMaxMs > 0;
+
                 while (i < total)
                 {
+                    // A pause for thought, before the word that follows a comma, a full
+                    // stop or a line break. It ends early on any stop signal, and the
+                    // checks below then act on whichever one it was.
+                    if (thinkPauses && !firstKey)
+                    {
+                        double chance = ThinkChance(PauseKindAt(text, i, s.NewlineAsEnter));
+                        if (chance > 0 && RhythmProfile.Chance(chance))
+                        {
+                            Pause(RhythmProfile.Uniform(s.ThinkPauseMinMs, s.ThinkPauseMaxMs));
+                        }
+                    }
+
                     if (_abort)
                     {
                         reason = StopReason.Aborted;
@@ -201,6 +224,7 @@ namespace AutoTyper
                     }
 
                     char next = (i + 1 < total) ? text[i + 1] : '\0';
+                    bool sent = true;
 
                     if (c == '\r' || c == '\n')
                     {
@@ -211,8 +235,10 @@ namespace AutoTyper
                             next = (i + 2 < total) ? text[i + 2] : '\0';
                         }
 
+                        // With the option off the break is left out altogether, which is
+                        // what a single-line field needs. Nothing is sent in its place.
                         if (s.NewlineAsEnter) EmitKey(NativeMethods.VK_RETURN, false, next == '\0', GapMs(c, next), false);
-                        else EmitPacket('\n', GapMs(c, next), false);
+                        else sent = false;
                     }
                     else if (c == '\t' && s.TabAsTab)
                     {
@@ -234,14 +260,17 @@ namespace AutoTyper
                     typed += consumed;
                     sinceMistake += consumed;
 
-                    if (_sendFailed && firstKey)
+                    if (sent)
                     {
-                        // Nothing got through at all: almost always UIPI blocking injection
-                        // into an elevated window.
-                        reason = StopReason.Blocked;
-                        return;
+                        if (_sendFailed && firstKey)
+                        {
+                            // Nothing got through at all: almost always UIPI blocking
+                            // injection into an elevated window.
+                            reason = StopReason.Blocked;
+                            return;
+                        }
+                        firstKey = false;
                     }
-                    firstKey = false;
 
                     if (progressClock.ElapsedMilliseconds >= 150 || i >= total)
                     {
@@ -394,6 +423,80 @@ namespace AutoTyper
 
             if (NativeMethods.SendInput(4, inputs, InputSize) != 4) _sendFailed = true;
             return SleepUntil(downAt + gapMs, force);
+        }
+
+        // ---- pauses for thought ----------------------------------------------
+
+        /// <summary>
+        /// What kind of break, if any, comes immediately before the character at
+        /// <paramref name="i"/>. A pause belongs before the first character of the next
+        /// word: after the comma *and* the space that follows it, after the Enter and any
+        /// indentation, which is where a person actually stops. Asking about a position
+        /// inside the white space therefore answers None, so a run of blank lines is one
+        /// place to pause and not several.
+        ///
+        /// Punctuation only counts with white space after it. The dot in 3.14 or
+        /// example.com and the colon in C:\ are not places anyone stops to think.
+        /// </summary>
+        internal static PauseKind PauseKindAt(string text, int i, bool lineBreaksTyped)
+        {
+            if (text == null || i <= 0 || i >= text.Length) return PauseKind.None;
+            if (IsBreakOrBlank(text[i])) return PauseKind.None;
+
+            int j = i - 1;
+            bool sawBlank = false, sawBreak = false;
+            while (j >= 0 && IsBreakOrBlank(text[j]))
+            {
+                if (text[j] == '\r' || text[j] == '\n') sawBreak = true;
+                else sawBlank = true;
+                j--;
+            }
+
+            // A line break that is not being typed is not a new line in the target.
+            if (sawBreak && lineBreaksTyped) return PauseKind.LineBreak;
+            if (!sawBlank && !sawBreak) return PauseKind.None;
+
+            // "Like this," she said. The pause belongs to the comma, not the quote.
+            while (j >= 0 && IsCloser(text[j])) j--;
+            if (j < 0) return PauseKind.None;
+
+            char p = text[j];
+            if (p == '.' || p == '!' || p == '?') return PauseKind.Sentence;
+            if (p == ',' || p == ';' || p == ':') return PauseKind.Clause;
+            return PauseKind.None;
+        }
+
+        static bool IsBreakOrBlank(char c)
+        {
+            return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+        }
+
+        static bool IsCloser(char c)
+        {
+            return c == '"' || c == '\'' || c == ')' || c == ']' || c == '\u201D' || c == '\u2019';
+        }
+
+        static double ThinkChance(PauseKind kind)
+        {
+            switch (kind)
+            {
+                case PauseKind.LineBreak: return RhythmProfile.ThinkAfterLineBreak;
+                case PauseKind.Sentence:  return RhythmProfile.ThinkAfterSentence;
+                case PauseKind.Clause:    return RhythmProfile.ThinkAfterClause;
+                default:                  return 0;
+            }
+        }
+
+        /// <summary>
+        /// Waits with the hands off the keyboard: keys still down come up on their own
+        /// schedule first, as they would while someone thinks, and nothing new goes down.
+        /// Returns false if the wait was cut short by a stop signal.
+        /// </summary>
+        bool Pause(double ms)
+        {
+            double until = Now + ms;
+            if (!FlushUntil(until, false)) return false;
+            return SleepUntil(until, false);
         }
 
         // ---- mistakes -------------------------------------------------------
@@ -686,11 +789,19 @@ namespace AutoTyper
         /// Finds the key that types <paramref name="c"/> on this layout. Ctrl/Alt (AltGr)
         /// combinations are refused: synthesising them is unreliable and risks firing a
         /// shortcut in the target, so those characters go out as packets instead.
+        ///
+        /// Control characters are refused as well. Windows maps them to the key that
+        /// produces them, so a tab comes back as the Tab key and a stray backspace or
+        /// escape character as Backspace or Esc: keys that act on the target instead of
+        /// typing into it. Tab and Enter are pressed deliberately by the caller when the
+        /// settings ask for them, and never by accident from here.
         /// </summary>
-        static bool TryMapToKey(char c, IntPtr layout, out ushort vk, out bool needShift)
+        internal static bool TryMapToKey(char c, IntPtr layout, out ushort vk, out bool needShift)
         {
             vk = 0;
             needShift = false;
+
+            if (char.IsControl(c)) return false;
 
             short scan = NativeMethods.VkKeyScanEx(c, layout);
             if (scan == -1) return false;

@@ -7,7 +7,8 @@ using System.Runtime.InteropServices;
 // copied to another machine or downloaded from a release page.
 //
 // AssemblyVersion is the one to bump for a release. Keep it in step with the
-// git tag: tag v1.0 means 1.0.0.0 here.
+// git tag: tag v1.2 means 1.2.0.0 here. app.manifest carries the same number in
+// its assemblyIdentity, and build.ps1 refuses to build if the two disagree.
 
 [assembly: AssemblyTitle("Auto Typer")]
 [assembly: AssemblyProduct("Auto Typer")]
@@ -18,9 +19,9 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
 
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
-[assembly: AssemblyInformationalVersion("1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyInformationalVersion("1.2.0")]
 
 // Nothing here is meant to be reached from COM.
 [assembly: ComVisible(false)]

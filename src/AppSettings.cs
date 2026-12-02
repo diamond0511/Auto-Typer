@@ -53,6 +53,16 @@ namespace AutoTyper
         public bool MakeMistakes = false;
 
         /// <summary>
+        /// Stop now and then as if thinking about what comes next: after a comma, at the
+        /// end of a sentence, or at the start of a new line. Each pause lasts somewhere
+        /// between the two bounds. Part of the measured rhythm, so it only applies while
+        /// <see cref="HumanRhythm"/> is on; a flat-delay run is never held up.
+        /// </summary>
+        public bool ThinkPauses = true;
+        public int ThinkPauseMinMs = 1000;
+        public int ThinkPauseMaxMs = 3000;
+
+        /// <summary>
         /// How long each key stays down, used only when the measured rhythm is off. With
         /// it on, dwell comes from the profile, where the median is 120 ms.
         /// </summary>
@@ -63,6 +73,15 @@ namespace AutoTyper
         public bool TabAsTab = true;
         public bool StripTrailingNewline = true;
         public bool StopOnFocusChange = true;
+
+        /// <summary>
+        /// Empty the clipboard once a run has typed all of it. Only a run that reaches the
+        /// end counts: one that was stopped, lost focus or was refused leaves the clipboard
+        /// alone so it can be tried again. Nothing is cleared either if the clipboard no
+        /// longer holds the text that was typed, because then it is something the user
+        /// copied since.
+        /// </summary>
+        public bool ClearClipboardWhenDone = true;
 
         /// <summary>
         /// Stop the run the moment any mouse button goes down. The keyboard and the mouse
@@ -100,11 +119,15 @@ namespace AutoTyper
             c.UseRealKeys = UseRealKeys;
             c.HumanRhythm = HumanRhythm;
             c.MakeMistakes = MakeMistakes;
+            c.ThinkPauses = ThinkPauses;
+            c.ThinkPauseMinMs = ThinkPauseMinMs;
+            c.ThinkPauseMaxMs = ThinkPauseMaxMs;
             c.KeyHoldMinMs = KeyHoldMinMs;
             c.KeyHoldMaxMs = KeyHoldMaxMs;
             c.NewlineAsEnter = NewlineAsEnter;
             c.TabAsTab = TabAsTab;
             c.StripTrailingNewline = StripTrailingNewline;
+            c.ClearClipboardWhenDone = ClearClipboardWhenDone;
             c.StopOnFocusChange = StopOnFocusChange;
             c.StopOnMouseClick = StopOnMouseClick;
             c.ShowTrayIcon = ShowTrayIcon;
@@ -125,11 +148,15 @@ namespace AutoTyper
             UseRealKeys = o.UseRealKeys;
             HumanRhythm = o.HumanRhythm;
             MakeMistakes = o.MakeMistakes;
+            ThinkPauses = o.ThinkPauses;
+            ThinkPauseMinMs = o.ThinkPauseMinMs;
+            ThinkPauseMaxMs = o.ThinkPauseMaxMs;
             KeyHoldMinMs = o.KeyHoldMinMs;
             KeyHoldMaxMs = o.KeyHoldMaxMs;
             NewlineAsEnter = o.NewlineAsEnter;
             TabAsTab = o.TabAsTab;
             StripTrailingNewline = o.StripTrailingNewline;
+            ClearClipboardWhenDone = o.ClearClipboardWhenDone;
             StopOnFocusChange = o.StopOnFocusChange;
             StopOnMouseClick = o.StopOnMouseClick;
             ShowTrayIcon = o.ShowTrayIcon;
@@ -156,6 +183,12 @@ namespace AutoTyper
             if (KeyHoldMaxMs < 1) KeyHoldMaxMs = 1;
             if (KeyHoldMaxMs > 500) KeyHoldMaxMs = 500;
             if (KeyHoldMaxMs < KeyHoldMinMs) KeyHoldMaxMs = KeyHoldMinMs;
+
+            if (ThinkPauseMinMs < 0) ThinkPauseMinMs = 0;
+            if (ThinkPauseMinMs > 60000) ThinkPauseMinMs = 60000;
+            if (ThinkPauseMaxMs < 0) ThinkPauseMaxMs = 0;
+            if (ThinkPauseMaxMs > 60000) ThinkPauseMaxMs = 60000;
+            if (ThinkPauseMaxMs < ThinkPauseMinMs) ThinkPauseMaxMs = ThinkPauseMinMs;
 
             if (TypeHotkey == null || !TypeHotkey.IsValid)
                 TypeHotkey = new Hotkey(Keys.V, true, true, false, false);
@@ -269,9 +302,14 @@ namespace AutoTyper
                 s.KeyHoldMinMs = GetInt(map, "KeyHoldMinMs", s.KeyHoldMinMs);
                 s.KeyHoldMaxMs = GetInt(map, "KeyHoldMaxMs", s.KeyHoldMaxMs);
 
+                s.ThinkPauses = GetBool(map, "ThinkPauses", s.ThinkPauses);
+                s.ThinkPauseMinMs = GetInt(map, "ThinkPauseMinMs", s.ThinkPauseMinMs);
+                s.ThinkPauseMaxMs = GetInt(map, "ThinkPauseMaxMs", s.ThinkPauseMaxMs);
+
                 s.NewlineAsEnter = GetBool(map, "NewlineAsEnter", s.NewlineAsEnter);
                 s.TabAsTab = GetBool(map, "TabAsTab", s.TabAsTab);
                 s.StripTrailingNewline = GetBool(map, "StripTrailingNewline", s.StripTrailingNewline);
+                s.ClearClipboardWhenDone = GetBool(map, "ClearClipboardWhenDone", s.ClearClipboardWhenDone);
                 s.StopOnFocusChange = GetBool(map, "StopOnFocusChange", s.StopOnFocusChange);
                 // StopOnMouse is the older key, from when movement counted as well.
                 s.StopOnMouseClick = GetBool(map, "StopOnMouse", s.StopOnMouseClick);
@@ -319,13 +357,17 @@ namespace AutoTyper
                 sb.AppendLine("MaxKeyDelayMs = " + MaxKeyDelayMs.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("KeyHoldMinMs = " + KeyHoldMinMs.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("KeyHoldMaxMs = " + KeyHoldMaxMs.ToString(CultureInfo.InvariantCulture));
+                sb.AppendLine("ThinkPauseMinMs = " + ThinkPauseMinMs.ToString(CultureInfo.InvariantCulture));
+                sb.AppendLine("ThinkPauseMaxMs = " + ThinkPauseMaxMs.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine();
                 sb.AppendLine("UseRealKeys = " + Bool(UseRealKeys));
                 sb.AppendLine("HumanRhythm = " + Bool(HumanRhythm));
+                sb.AppendLine("ThinkPauses = " + Bool(ThinkPauses));
                 sb.AppendLine("MakeMistakes = " + Bool(MakeMistakes));
                 sb.AppendLine("NewlineAsEnter = " + Bool(NewlineAsEnter));
                 sb.AppendLine("TabAsTab = " + Bool(TabAsTab));
                 sb.AppendLine("StripTrailingNewline = " + Bool(StripTrailingNewline));
+                sb.AppendLine("ClearClipboardWhenDone = " + Bool(ClearClipboardWhenDone));
                 sb.AppendLine("StopOnFocusChange = " + Bool(StopOnFocusChange));
                 sb.AppendLine("StopOnMouseClick = " + Bool(StopOnMouseClick));
                 sb.AppendLine();

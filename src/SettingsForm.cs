@@ -17,14 +17,24 @@ namespace AutoTyper
         NumericUpDown _startDelay;
         NumericUpDown _minDelay;
         NumericUpDown _maxDelay;
+        NumericUpDown _minHold;
+        NumericUpDown _maxHold;
+        Label[] _holdLabels;
         Label _speedInfo;
 
         CheckBox _useRealKeys;
         CheckBox _humanRhythm;
+        CheckBox _thinkPauses;
+        NumericUpDown _minThink;
+        NumericUpDown _maxThink;
+        Label[] _thinkLabels;
+        Label _thinkHint;
         CheckBox _makeMistakes;
+
         CheckBox _newlineAsEnter;
         CheckBox _tabAsTab;
         CheckBox _stripTrailing;
+        CheckBox _clearClipboard;
         CheckBox _stopOnFocusChange;
         CheckBox _stopOnMouseClick;
         CheckBox _showTray;
@@ -42,7 +52,14 @@ namespace AutoTyper
             BuildUi();
             LoadFrom(_working);
             UpdateSpeedInfo();
+            UpdateDependencies();
         }
+
+        // Two columns, so that the dialog stays short enough for the small screens this
+        // tool is often used on: a laptop, a VM console, a remote session.
+        const int ColumnWidth = 424;
+        const int LeftX = 12;
+        const int RightX = 448;
 
         void BuildUi()
         {
@@ -54,7 +71,7 @@ namespace AutoTyper
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.Font;
             Font = SystemFonts.MessageBoxFont;
-            ClientSize = new Size(448, 648);
+            ClientSize = new Size(RightX + ColumnWidth + 12, 466);
 
             try
             {
@@ -69,12 +86,10 @@ namespace AutoTyper
             tips.AutoPopDelay = 12000;
             tips.InitialDelay = 400;
 
+            // ================= left column =================
+
             // ---- hotkeys ----
-            GroupBox gHotkeys = new GroupBox();
-            gHotkeys.Text = "Hotkeys";
-            gHotkeys.Location = new Point(12, 10);
-            gHotkeys.Size = new Size(424, 150);
-            Controls.Add(gHotkeys);
+            GroupBox gHotkeys = AddGroup("Hotkeys", LeftX, 10, 150);
 
             _hkType = AddHotkeyRow(gHotkeys, "Type clipboard", 26);
             _hkAbort = AddHotkeyRow(gHotkeys, "Stop typing", 56);
@@ -85,132 +100,175 @@ namespace AutoTyper
             tips.SetToolTip(_hkQuit, "Keep this set - it is how you exit when the tray icon is hidden.");
 
             // ---- speed ----
-            GroupBox gSpeed = new GroupBox();
-            gSpeed.Text = "Speed";
-            gSpeed.Location = new Point(12, 170);
-            gSpeed.Size = new Size(424, 122);
-            Controls.Add(gSpeed);
+            GroupBox gSpeed = AddGroup("Speed", LeftX, 170, 154);
 
-            Label lStart = new Label();
-            lStart.Text = "Wait before typing starts";
-            lStart.Location = new Point(14, 30);
-            lStart.Size = new Size(190, 20);
-            gSpeed.Controls.Add(lStart);
-
-            _startDelay = new NumericUpDown();
-            _startDelay.Location = new Point(210, 27);
-            _startDelay.Size = new Size(80, 24);
-            _startDelay.Minimum = 0;
-            _startDelay.Maximum = 60000;
-            _startDelay.Increment = 100;
-            gSpeed.Controls.Add(_startDelay);
-
-            Label lStartMs = new Label();
-            lStartMs.Text = "ms";
-            lStartMs.Location = new Point(296, 30);
-            lStartMs.Size = new Size(30, 20);
-            gSpeed.Controls.Add(lStartMs);
+            AddLabel(gSpeed, "Wait before typing starts", 14, 30, 190);
+            _startDelay = AddNumber(gSpeed, 210, 27, 80, 0, 60000, 100);
+            AddLabel(gSpeed, "ms", 296, 30, 30);
 
             tips.SetToolTip(_startDelay, "Time to click into the target field after pressing the hotkey.");
 
-            Label lKey = new Label();
-            lKey.Text = "Delay between keys";
-            lKey.Location = new Point(14, 62);
-            lKey.Size = new Size(190, 20);
-            gSpeed.Controls.Add(lKey);
-
-            _minDelay = new NumericUpDown();
-            _minDelay.Location = new Point(210, 59);
-            _minDelay.Size = new Size(70, 24);
-            _minDelay.Minimum = 0;
-            _minDelay.Maximum = 5000;
+            AddRange(gSpeed, "Delay between keys", 14, 62, 0, 5000, 1, out _minDelay, out _maxDelay);
             _minDelay.ValueChanged += OnDelayChanged;
-            gSpeed.Controls.Add(_minDelay);
-
-            Label lTo = new Label();
-            lTo.Text = "to";
-            lTo.Location = new Point(286, 62);
-            lTo.Size = new Size(20, 20);
-            gSpeed.Controls.Add(lTo);
-
-            _maxDelay = new NumericUpDown();
-            _maxDelay.Location = new Point(308, 59);
-            _maxDelay.Size = new Size(70, 24);
-            _maxDelay.Minimum = 0;
-            _maxDelay.Maximum = 5000;
             _maxDelay.ValueChanged += OnDelayChanged;
-            gSpeed.Controls.Add(_maxDelay);
-
-            Label lKeyMs = new Label();
-            lKeyMs.Text = "ms";
-            lKeyMs.Location = new Point(384, 62);
-            lKeyMs.Size = new Size(30, 20);
-            gSpeed.Controls.Add(lKeyMs);
 
             tips.SetToolTip(_minDelay, "With the measured rhythm on, the middle of this range is the typical gap between keys and the recorded distribution is scaled to match it. The default, 80 to 120 ms, is the speed the recordings were made at.");
             tips.SetToolTip(_maxDelay, "Set both to 0 for maximum speed. Some remote sessions and web fields lose characters when typing too fast.");
 
+            _holdLabels = AddRange(gSpeed, "Key held down", 14, 94, 1, 500, 1, out _minHold, out _maxHold);
+            _minHold.ValueChanged += OnRangeChanged;
+            _maxHold.ValueChanged += OnRangeChanged;
+
+            string holdTip = "How long each key stays down before it is released. Used only while the measured typing rhythm is off; with it on, the hold times come from the recordings, where a key is down for about 120 ms.";
+            tips.SetToolTip(_minHold, holdTip);
+            tips.SetToolTip(_maxHold, holdTip);
+
             _speedInfo = new Label();
-            _speedInfo.Location = new Point(16, 94);
+            _speedInfo.Location = new Point(16, 126);
             _speedInfo.Size = new Size(396, 20);
             _speedInfo.ForeColor = SystemColors.GrayText;
             gSpeed.Controls.Add(_speedInfo);
 
-            // ---- behaviour ----
-            GroupBox gBehaviour = new GroupBox();
-            gBehaviour.Text = "Behaviour";
-            gBehaviour.Location = new Point(12, 302);
-            gBehaviour.Size = new Size(424, 292);
-            Controls.Add(gBehaviour);
+            // ---- tray ----
+            GroupBox gTray = AddGroup("Tray", LeftX, 334, 80);
 
-            _useRealKeys = AddCheck(gBehaviour, "Type with real keys (press Shift for capitals)", 26);
-            _humanRhythm = AddCheck(gBehaviour, "Use the measured typing rhythm", 52);
+            _showTray = AddCheck(gTray, "Show the tray icon", 24);
+            _showNotifications = AddCheck(gTray, "Show notifications", 50);
+
+            tips.SetToolTip(_showTray, "Off: Auto Typer runs with no visible trace. Use the quit hotkey to exit and the settings hotkey to get back here.");
+            tips.SetToolTip(_showNotifications, "Off: no balloon tips when typing starts or finishes.");
+
+            // ================= right column =================
+
+            // ---- typing ----
+            GroupBox gTyping = AddGroup("Typing", RightX, 10, 190);
+
+            _useRealKeys = AddCheck(gTyping, "Type with real keys (press Shift for capitals)", 26);
+            _humanRhythm = AddCheck(gTyping, "Use the measured typing rhythm", 52);
             _humanRhythm.CheckedChanged += OnDelayChanged;   // changes the speed estimate
-            _makeMistakes = AddCheck(gBehaviour, "Make and correct occasional mistakes", 78);
-            _newlineAsEnter = AddCheck(gBehaviour, "Press Enter for line breaks", 104);
-            _tabAsTab = AddCheck(gBehaviour, "Press Tab for tab characters", 130);
-            _stripTrailing = AddCheck(gBehaviour, "Ignore a line break at the very end", 156);
-            _stopOnFocusChange = AddCheck(gBehaviour, "Stop if the target window loses focus", 182);
-            _stopOnMouseClick = AddCheck(gBehaviour, "Stop if the mouse is clicked", 208);
-            _showTray = AddCheck(gBehaviour, "Show the tray icon", 234);
-            _showNotifications = AddCheck(gBehaviour, "Show notifications", 260);
+            _humanRhythm.CheckedChanged += OnDependencyChanged;
+
+            _thinkPauses = AddCheck(gTyping, "Pause to think now and then", 78);
+            _thinkPauses.CheckedChanged += OnDependencyChanged;
+
+            _thinkLabels = AddRange(gTyping, "Each pause lasts", 32, 106, 0, 60000, 100, out _minThink, out _maxThink);
+            _minThink.ValueChanged += OnRangeChanged;
+            _maxThink.ValueChanged += OnRangeChanged;
+
+            _thinkHint = new Label();
+            _thinkHint.Text = "After a comma, a full stop or a line break, some of the time.";
+            _thinkHint.Location = new Point(32, 134);
+            _thinkHint.Size = new Size(380, 20);
+            _thinkHint.ForeColor = SystemColors.GrayText;
+            gTyping.Controls.Add(_thinkHint);
+
+            _makeMistakes = AddCheck(gTyping, "Make and correct occasional mistakes", 158);
 
             tips.SetToolTip(_useRealKeys, "On: each character is sent as the key that actually types it, with Shift held down for capitals - what a web form expects. Off: characters are sent as Unicode packets, which carry no physical key. Turn off only if a program refuses the real keys.");
-            tips.SetToolTip(_humanRhythm, "On: the timing comes from recordings of real typists - keys held about 120 ms and overlapping, a beat on the first letter after a space, longer before a capital and after punctuation. Off: a flat random delay inside the range above.");
+            tips.SetToolTip(_humanRhythm, "On: the timing comes from recordings of real typists - keys held about 120 ms and overlapping, a beat on the first letter after a space, longer before a capital and after punctuation. Off: a flat random delay inside the range on the left.");
+
+            string thinkTip = "Stops typing for a moment before the next word, the way someone does while working out what to say: most often at the start of a new line, less often after a full stop, least after a comma. Each pause lasts somewhere in the range below. Needs the measured typing rhythm; a flat-delay run is never held up. The pause ends at once if you stop the run.";
+            tips.SetToolTip(_thinkPauses, thinkTip);
+            tips.SetToolTip(_minThink, thinkTip);
+            tips.SetToolTip(_maxThink, thinkTip);
+
             tips.SetToolTip(_makeMistakes, "Types a wrong key about once every 46 characters, carries on for a character or two, then backspaces over it, at the rate and speed real typists did. A correction always finishes even if you press the stop hotkey part way through, so no typo is left behind.");
+
+            // ---- behaviour ----
+            GroupBox gBehaviour = AddGroup("Behaviour", RightX, 210, 204);
+
+            _newlineAsEnter = AddCheck(gBehaviour, "Press Enter for line breaks", 26);
+            _tabAsTab = AddCheck(gBehaviour, "Press Tab for tab characters", 54);
+            _stripTrailing = AddCheck(gBehaviour, "Ignore a line break at the very end", 82);
+            _clearClipboard = AddCheck(gBehaviour, "Clear the clipboard when everything has been typed", 110);
+            _stopOnFocusChange = AddCheck(gBehaviour, "Stop if the target window loses focus", 138);
+            _stopOnMouseClick = AddCheck(gBehaviour, "Stop if the mouse is clicked", 166);
 
             tips.SetToolTip(_newlineAsEnter, "Off: line breaks are skipped instead, which suits single-line fields.");
             tips.SetToolTip(_tabAsTab, "Off: tabs are sent as plain characters rather than moving to the next field.");
             tips.SetToolTip(_stripTrailing, "Copied text often ends in a line break, which would submit the form you are filling in.");
+            tips.SetToolTip(_clearClipboard, "Empties the clipboard once a run reaches the end, so what was typed cannot be pasted or typed again by accident. A run that was stopped, lost focus or was refused leaves the clipboard alone so you can try again, and so does one that finds you have copied something else in the meantime. Windows clipboard history (Win+V), if you have it turned on, keeps its own copy that this does not remove.");
             tips.SetToolTip(_stopOnFocusChange, "A safety net: if you click away mid-run, the rest of the text is not typed into the wrong window.");
-            tips.SetToolTip(_stopOnMouseClick, "The mouse cannot be used while Auto Typer is typing, so clicking anything stops the run and gives you the machine back. Any of the five buttons counts. Moving the mouse does not, so the pointer can be nudged without losing the run, and clicking into the target field during the wait above does not count either.");
-            tips.SetToolTip(_showTray, "Off: Auto Typer runs with no visible trace. Use the quit hotkey to exit and the settings hotkey to get back here.");
-            tips.SetToolTip(_showNotifications, "Off: no balloon tips when typing starts or finishes.");
+            tips.SetToolTip(_stopOnMouseClick, "The mouse cannot be used while Auto Typer is typing, so clicking anything stops the run and gives you the machine back. Any of the five buttons counts. Moving the mouse does not, so the pointer can be nudged without losing the run, and clicking into the target field during the wait before typing starts does not count either.");
 
             // ---- buttons ----
+            const int buttonY = 426;
+            int right = RightX + ColumnWidth;
+
             Button reset = new Button();
             reset.Text = "Reset defaults";
-            reset.Location = new Point(12, 606);
+            reset.Location = new Point(LeftX, buttonY);
             reset.Size = new Size(110, 28);
             reset.Click += OnReset;
             Controls.Add(reset);
 
             Button cancel = new Button();
             cancel.Text = "Cancel";
-            cancel.Location = new Point(248, 606);
+            cancel.Location = new Point(right - 92 - 8 - 88, buttonY);
             cancel.Size = new Size(88, 28);
             cancel.DialogResult = DialogResult.Cancel;
             Controls.Add(cancel);
 
             Button save = new Button();
             save.Text = "Save";
-            save.Location = new Point(344, 606);
+            save.Location = new Point(right - 92, buttonY);
             save.Size = new Size(92, 28);
             save.Click += OnSave;
             Controls.Add(save);
 
             AcceptButton = save;
             CancelButton = cancel;
+        }
+
+        GroupBox AddGroup(string title, int x, int y, int height)
+        {
+            GroupBox g = new GroupBox();
+            g.Text = title;
+            g.Location = new Point(x, y);
+            g.Size = new Size(ColumnWidth, height);
+            Controls.Add(g);
+            return g;
+        }
+
+        static Label AddLabel(Control parent, string text, int x, int y, int width)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.Location = new Point(x, y);
+            l.Size = new Size(width, 20);
+            parent.Controls.Add(l);
+            return l;
+        }
+
+        static NumericUpDown AddNumber(Control parent, int x, int y, int width, int min, int max, int step)
+        {
+            NumericUpDown n = new NumericUpDown();
+            n.Location = new Point(x, y);
+            n.Size = new Size(width, 24);
+            n.Minimum = min;
+            n.Maximum = max;
+            n.Increment = step;
+            parent.Controls.Add(n);
+            return n;
+        }
+
+        /// <summary>
+        /// A "caption  [low] to [high] ms" row. Returns its three labels, so that a row
+        /// which does not apply can be greyed out as a whole and not just its boxes.
+        /// </summary>
+        static Label[] AddRange(Control parent, string text, int x, int y, int min, int max, int step,
+                                out NumericUpDown low, out NumericUpDown high)
+        {
+            Label caption = AddLabel(parent, text, x, y, 210 - x - 6);
+            low = AddNumber(parent, 210, y - 3, 70, min, max, step);
+            Label to = AddLabel(parent, "to", 286, y, 20);
+            high = AddNumber(parent, 308, y - 3, 70, min, max, step);
+            Label unit = AddLabel(parent, "ms", 384, y, 30);
+
+            // The lower box carries the upper one, so one handler can keep any range in order.
+            low.Tag = high;
+
+            return new Label[] { caption, to, unit };
         }
 
         static HotkeyBox AddHotkeyRow(GroupBox parent, string label, int y)
@@ -247,19 +305,38 @@ namespace AutoTyper
             _hkQuit.Value = s.QuitHotkey;
 
             _startDelay.Value = Clamp(s.StartDelayMs, _startDelay);
-            _minDelay.Value = Clamp(s.MinKeyDelayMs, _minDelay);
-            _maxDelay.Value = Clamp(s.MaxKeyDelayMs, _maxDelay);
+            SetRange(_minDelay, _maxDelay, s.MinKeyDelayMs, s.MaxKeyDelayMs);
+            SetRange(_minHold, _maxHold, s.KeyHoldMinMs, s.KeyHoldMaxMs);
+            SetRange(_minThink, _maxThink, s.ThinkPauseMinMs, s.ThinkPauseMaxMs);
 
             _useRealKeys.Checked = s.UseRealKeys;
             _humanRhythm.Checked = s.HumanRhythm;
+            _thinkPauses.Checked = s.ThinkPauses;
             _makeMistakes.Checked = s.MakeMistakes;
             _newlineAsEnter.Checked = s.NewlineAsEnter;
             _tabAsTab.Checked = s.TabAsTab;
             _stripTrailing.Checked = s.StripTrailingNewline;
+            _clearClipboard.Checked = s.ClearClipboardWhenDone;
             _stopOnFocusChange.Checked = s.StopOnFocusChange;
             _stopOnMouseClick.Checked = s.StopOnMouseClick;
             _showTray.Checked = s.ShowTrayIcon;
             _showNotifications.Checked = s.ShowNotifications;
+
+            UpdateDependencies();
+        }
+
+        /// <summary>
+        /// Loads both ends of a range. The upper end goes in first: setting the lower one
+        /// while the old upper value is still below it would drag that value along, and a
+        /// range that only shrinks would then load wrong.
+        /// </summary>
+        static void SetRange(NumericUpDown low, NumericUpDown high, int lowValue, int highValue)
+        {
+            if (highValue < lowValue) highValue = lowValue;
+
+            low.Value = low.Minimum;
+            high.Value = Clamp(highValue, high);
+            low.Value = Clamp(lowValue, low);
         }
 
         static decimal Clamp(int value, NumericUpDown box)
@@ -269,16 +346,74 @@ namespace AutoTyper
             return value;
         }
 
-        void OnDelayChanged(object sender, EventArgs e)
+        /// <summary>
+        /// Keeps a range coherent while either end is being edited: whichever box was
+        /// changed wins, and the other follows it.
+        /// </summary>
+        static void KeepInOrder(object sender)
         {
-            if (_maxDelay.Value < _minDelay.Value)
+            NumericUpDown changed = sender as NumericUpDown;
+            if (changed == null) return;
+
+            // The lower box carries its partner in Tag; the upper box carries nothing,
+            // and finds its partner as the box whose Tag it is.
+            NumericUpDown high = changed.Tag as NumericUpDown;
+            if (high != null)
             {
-                // Keep the range coherent while the user is editing either end.
-                if (sender == _minDelay) _maxDelay.Value = _minDelay.Value;
-                else _minDelay.Value = _maxDelay.Value;
+                if (high.Value < changed.Value) high.Value = changed.Value;
+                return;
             }
 
+            foreach (Control c in changed.Parent.Controls)
+            {
+                NumericUpDown low = c as NumericUpDown;
+                if (low == null || low.Tag != changed) continue;
+                if (low.Value > changed.Value) low.Value = changed.Value;
+                return;
+            }
+        }
+
+        void OnRangeChanged(object sender, EventArgs e)
+        {
+            KeepInOrder(sender);
+        }
+
+        void OnDelayChanged(object sender, EventArgs e)
+        {
+            KeepInOrder(sender);
             UpdateSpeedInfo();
+        }
+
+        void OnDependencyChanged(object sender, EventArgs e)
+        {
+            UpdateDependencies();
+        }
+
+        /// <summary>
+        /// Greys out the settings that have no effect as things stand. The hold range
+        /// belongs to the flat delay and the pauses to the measured rhythm, so exactly one
+        /// of the two applies at a time.
+        /// </summary>
+        void UpdateDependencies()
+        {
+            // Called while the controls are still being created and loaded.
+            if (_humanRhythm == null || _thinkPauses == null || _makeMistakes == null) return;
+
+            bool rhythm = _humanRhythm.Checked;
+            bool pauses = rhythm && _thinkPauses.Checked;
+
+            SetRowEnabled(_minHold, _maxHold, _holdLabels, !rhythm);
+
+            _thinkPauses.Enabled = rhythm;
+            SetRowEnabled(_minThink, _maxThink, _thinkLabels, pauses);
+            _thinkHint.Enabled = pauses;
+        }
+
+        static void SetRowEnabled(NumericUpDown low, NumericUpDown high, Label[] labels, bool enabled)
+        {
+            low.Enabled = enabled;
+            high.Enabled = enabled;
+            for (int i = 0; i < labels.Length; i++) labels[i].Enabled = enabled;
         }
 
         void UpdateSpeedInfo()
@@ -299,6 +434,8 @@ namespace AutoTyper
             // With the measured rhythm on, the gaps are not all the midpoint: word
             // boundaries, capitals and punctuation all stretch it, so the average is
             // about a quarter higher and the real throughput correspondingly lower.
+            // Pauses for thought come on top and are not counted: how many there are
+            // depends on the text, not on anything set here.
             double effective = _humanRhythm.Checked ? avg * RhythmProfile.MeanGapRatio : avg;
 
             double perSecond = 1000.0 / effective;
@@ -399,13 +536,19 @@ namespace AutoTyper
             _working.StartDelayMs = (int)_startDelay.Value;
             _working.MinKeyDelayMs = (int)_minDelay.Value;
             _working.MaxKeyDelayMs = (int)_maxDelay.Value;
+            _working.KeyHoldMinMs = (int)_minHold.Value;
+            _working.KeyHoldMaxMs = (int)_maxHold.Value;
 
             _working.UseRealKeys = _useRealKeys.Checked;
             _working.HumanRhythm = _humanRhythm.Checked;
+            _working.ThinkPauses = _thinkPauses.Checked;
+            _working.ThinkPauseMinMs = (int)_minThink.Value;
+            _working.ThinkPauseMaxMs = (int)_maxThink.Value;
             _working.MakeMistakes = _makeMistakes.Checked;
             _working.NewlineAsEnter = _newlineAsEnter.Checked;
             _working.TabAsTab = _tabAsTab.Checked;
             _working.StripTrailingNewline = _stripTrailing.Checked;
+            _working.ClearClipboardWhenDone = _clearClipboard.Checked;
             _working.StopOnFocusChange = _stopOnFocusChange.Checked;
             _working.StopOnMouseClick = _stopOnMouseClick.Checked;
             _working.ShowTrayIcon = _showTray.Checked;
