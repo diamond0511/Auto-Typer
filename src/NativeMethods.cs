@@ -4,8 +4,9 @@ using System.Runtime.InteropServices;
 namespace AutoTyper
 {
     /// <summary>
-    /// Win32 interop. Keyboard injection uses SendInput with KEYEVENTF_UNICODE so that
-    /// characters arrive independently of the active keyboard layout.
+    /// Win32 interop. Keyboard injection goes through SendInput: real virtual keys for
+    /// whatever the target's keyboard layout can type, and KEYEVENTF_UNICODE packets, which
+    /// arrive independently of the layout, for everything it cannot.
     /// </summary>
     internal static class NativeMethods
     {

@@ -90,6 +90,17 @@ namespace AutoTyper
         public const int    CharsPerMistake      = 46;
         public const double CtrlBackspaceShare   = 0.06;   // 21 of 345 corrections
 
+        // Pauses for thought: how often one is taken at each kind of break. Unlike
+        // everything above, these are chosen and not measured. The recordings are of
+        // people copying a sentence they could see, which never makes anyone stop to
+        // think: nine in ten of the pauses in them are over within a second, and the
+        // tables above drop the rest with the outer 5%. Someone composing as they go
+        // does stop, most often at the start of a new line, less at the end of a
+        // sentence, least after a comma. How long each pause lasts is the user's setting.
+        public const double ThinkAfterLineBreak = 0.60;
+        public const double ThinkAfterSentence  = 0.40;   // . ! ?
+        public const double ThinkAfterClause    = 0.25;   // , ; :
+
         [ThreadStatic] static Random _rnd;
 
         static Random Rnd
@@ -134,6 +145,13 @@ namespace AutoTyper
 
         public static bool Chance(double p) { return Rnd.NextDouble() < p; }
         public static int Next(int n)       { return Rnd.Next(n); }
+
+        /// <summary>A value drawn evenly from between the two bounds.</summary>
+        public static double Uniform(double lo, double hi)
+        {
+            if (hi <= lo) return lo;
+            return lo + Rnd.NextDouble() * (hi - lo);
+        }
 
         /// <summary>
         /// The keys either side of this one on a QWERTY row, which is where a slip of the

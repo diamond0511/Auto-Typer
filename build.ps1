@@ -206,6 +206,27 @@ if (-not (Test-Path $icoPath)) {
     Write-Host 'Icon     : src\icon.ico (existing)'
 }
 
+# ---------------------------------------------------------------- version
+
+# The version is written down twice: AssemblyInfo.cs stamps it into the exe, and
+# app.manifest repeats it in its assemblyIdentity. Nothing ties the two together,
+# so a release that bumps only one of them is caught here instead of shipping.
+$asmText = Get-Content (Join-Path $srcDir 'AssemblyInfo.cs') -Raw
+$manText = Get-Content (Join-Path $srcDir 'app.manifest') -Raw
+
+$asmMatch = [regex]::Match($asmText, 'AssemblyVersion\("([0-9.]+)"\)')
+$manMatch = [regex]::Match($manText, '<assemblyIdentity\s+version="([0-9.]+)"')
+
+if (-not $asmMatch.Success) { throw 'Could not find AssemblyVersion in src\AssemblyInfo.cs' }
+if (-not $manMatch.Success) { throw 'Could not find the assemblyIdentity version in src\app.manifest' }
+
+$version = $asmMatch.Groups[1].Value
+if ($manMatch.Groups[1].Value -ne $version) {
+    throw "Version mismatch: AssemblyInfo.cs says $version but app.manifest says $($manMatch.Groups[1].Value). Bump both."
+}
+
+Write-Host "Version  : $version"
+
 # ---------------------------------------------------------------- compile
 
 if (-not (Test-Path $distDir)) { New-Item -ItemType Directory -Path $distDir | Out-Null }

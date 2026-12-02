@@ -30,6 +30,10 @@ namespace AutoTyper
         SettingsForm _settingsForm;
         bool _hotkeysRegistered;
 
+        // The clipboard text the current run was started from, exactly as it was read.
+        // Kept only so that a finished run can tell whether the clipboard still holds it.
+        string _runSource;
+
         public TrayApp()
         {
             _settings = AppSettings.Load();
@@ -170,6 +174,10 @@ namespace AutoTyper
                 _settings.StartDelayMs.ToString(CultureInfo.CurrentCulture) + " ms.\r\n\r\n" +
                 "Once it starts, clicking the mouse stops it, so you can take the machine back " +
                 "without reaching for a hotkey.\r\n\r\n" +
+                (_settings.ClearClipboardWhenDone
+                    ? "When a run types everything, the clipboard is cleared afterwards. " +
+                      "That can be turned off in Settings.\r\n\r\n"
+                    : "") +
                 "Settings file:\r\n" + AppSettings.SettingsPath;
 
             MessageBox.Show(text, "Auto Typer", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -249,7 +257,11 @@ namespace AutoTyper
 
         void TriggerType()
         {
-            if (_engine.IsRunning) return;
+            // The engine reports a finished run from its own thread, and that report is
+            // still on its way here for a moment after IsRunning has gone false. Starting
+            // again inside that moment would let the old run's report be taken for the new
+            // one's, and clear a clipboard the new run has not finished typing.
+            if (_engine.IsRunning || _runSource != null) return;
 
             string text = ReadClipboardText();
 
@@ -258,6 +270,8 @@ namespace AutoTyper
                 Notify("Auto Typer", "The clipboard does not contain any text.", ToolTipIcon.Warning);
                 return;
             }
+
+            string source = text;
 
             if (_settings.StripTrailingNewline)
             {
@@ -272,6 +286,7 @@ namespace AutoTyper
 
             if (!_engine.Start(text, _settings)) return;
 
+            _runSource = source;
             _miType.Enabled = false;
             _miStop.Enabled = true;
             UpdateTooltip("Auto Typer - typing " + text.Length.ToString(CultureInfo.CurrentCulture) + " chars");
@@ -314,6 +329,37 @@ namespace AutoTyper
             return null;
         }
 
+        /// <summary>
+        /// Empties the clipboard, but only if it still holds <paramref name="source"/>.
+        /// A run can take a while, and anything copied in the meantime belongs to the user
+        /// and not to the run that has just finished. Returns true if it was cleared.
+        /// Must run on the STA UI thread.
+        /// </summary>
+        internal static bool ClearClipboardIfUnchanged(string source)
+        {
+            if (string.IsNullOrEmpty(source)) return false;
+            if (!string.Equals(ReadClipboardText(), source, StringComparison.Ordinal)) return false;
+
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                try
+                {
+                    Clipboard.Clear();
+                    return true;
+                }
+                catch (ExternalException)
+                {
+                    Thread.Sleep(60);
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
         void OnEngineProgress(int typed, int total)
         {
             _window.Post(delegate
@@ -331,11 +377,22 @@ namespace AutoTyper
                 _miStop.Enabled = false;
                 UpdateTooltip("Auto Typer - idle");
 
+                // Only a run that typed everything clears the clipboard. After any kind
+                // of stop the text is still wanted, to try again with.
+                string source = _runSource;
+                _runSource = null;
+                bool cleared = reason == StopReason.Completed
+                               && _settings.ClearClipboardWhenDone
+                               && ClearClipboardIfUnchanged(source);
+
                 switch (reason)
                 {
                     case StopReason.Completed:
                         Notify("Auto Typer",
-                            string.Format(CultureInfo.CurrentCulture, "Typed {0:#,0} characters.", total),
+                            string.Format(CultureInfo.CurrentCulture,
+                                cleared ? "Typed {0:#,0} characters and cleared the clipboard."
+                                        : "Typed {0:#,0} characters.",
+                                total),
                             ToolTipIcon.Info);
                         break;
 
